@@ -135,26 +135,27 @@ class LabelStore:
         }
         if note:
             entry["note"] = note
-        # Denormalize the run facts a rate needs. The sidecar stays readable on
-        # its own, and analysis keeps working after a log rotates away.
-        for field in ("model", "policy", "instruction", "task", "status"):
-            if run is not None and isinstance(run.get(field), str):
-                entry[field] = run[field]
+        key = self.key(host, robot, name)
         with self._lock:
             entries = self._read_unlocked()
-            previous = entries.get(self.key(host, robot, name))
+            previous = entries.get(key)
+            # A rotated log may supply only some run facts, or none at all.
+            for source in (previous, run):
+                if not isinstance(source, dict):
+                    continue
+                for field in ("model", "policy", "instruction", "task", "status"):
+                    value = source.get(field)
+                    if isinstance(value, str) and value:
+                        entry[field] = value
             if isinstance(previous, dict) and "label" in previous:
                 # Keep an audit trail: a changed verdict is a fact about the
                 # labeling process, and silently overwriting hides drift.
                 history = previous.get("history")
-                entry["history"] = [
-                    *(history if isinstance(history, list) else []),
-                    {
-                        "label": previous["label"],
-                        "labeled_at": previous.get("labeled_at"),
-                    },
-                ]
-            entries[self.key(host, robot, name)] = entry
+                revision = {"label": previous["label"], "labeled_at": previous.get("labeled_at")}
+                if "note" in previous:
+                    revision["note"] = previous["note"]
+                entry["history"] = [*(history if isinstance(history, list) else []), revision]
+            entries[key] = entry
             self._write_unlocked(entries)
         return entry
 
@@ -184,7 +185,7 @@ class LabelStore:
             if label not in LABELS:
                 continue
             overall[label] += 1
-            model = entry.get("model") or "unknown"
+            model = entry.get("model") or entry.get("policy") or "unknown"
             bucket = by_model.setdefault(str(model), _empty_counts())
             bucket[label] += 1
         return {
