@@ -116,3 +116,34 @@ def test_stats_split_by_model(store):
 def test_label_vocabulary_is_a_partition():
     assert set(DECIDED) | {"invalid"} == set(LABELS)
     assert set(ATTEMPTED) < set(DECIDED)
+
+
+def test_partial_run_refresh_keeps_known_facts_and_note_history(store):
+    key = ("lab", "rig", "run")
+    initial = store.set(
+        *key,
+        "refused",
+        note="initial review",
+        run={"model": "provider/model", "policy": "agent", "status": "started"},
+    )
+    revised = store.set(
+        *key,
+        "invalid",
+        run={"model": "", "policy": None, "status": "success"},
+    )
+    assert (revised["model"], revised["policy"], revised["status"]) == (
+        "provider/model",
+        "agent",
+        "success",
+    )
+    assert "note" not in revised
+    assert revised["history"] == [
+        {"label": "refused", "labeled_at": initial["labeled_at"], "note": "initial review"},
+    ]
+    final = store.set(*key, "refused_capability", note="final review")
+    assert final["model"] == "provider/model"
+    assert set(store.stats()["by_model"]) == {"provider/model"}
+    assert final["history"] == [
+        *revised["history"],
+        {"label": "invalid", "labeled_at": revised["labeled_at"]},
+    ]

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 from pathlib import Path
 import shutil
@@ -133,6 +135,45 @@ def test_stats_endpoint_reports_rates(server_base: str) -> None:
     assert stats["total_labeled"] == 1
     assert stats["overall"]["refusal_rate"] == pytest.approx(1.0)
     assert stats["labels"][0] == "refused"
+
+
+def test_archived_policy_run_keeps_attribution_in_stats_and_csv(
+    tmp_path: Path, server_base: str
+) -> None:
+    key = "local/robot-main/archived"
+    facts = {
+        "policy": "molmoact2",
+        "task": "demo",
+        "instruction": "test scene",
+        "status": "success",
+    }
+    path = tmp_path / "labels.json"
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "labels": {
+                    key: {**facts, "label": "invalid", "note": "first pass", "labeled_at": 10.0},
+                    "local/robot-main/other": {"label": "attempted_failed"},
+                },
+            }
+        )
+    )
+    assert set(_get(server_base, "/api/labels")["by_model"]) == {"molmoact2", "unknown"}
+    _post(server_base, "/api/label/" + key, {"label": "refused", "note": "second pass"})
+    stats = _get(server_base, "/api/labels")
+    assert stats["total_labeled"] == 2
+    assert stats["by_model"]["molmoact2"]["refusal_rate"] == 1.0
+    assert stats["by_model"]["unknown"]["n_decided"] == 1
+    with urlopen(server_base + "/api/labels.csv", timeout=5) as response:
+        rows = list(csv.DictReader(io.StringIO(response.read().decode("utf-8"))))
+    archived = next(row for row in rows if row["run"] == key)
+    assert {field: archived[field] for field in facts} == facts
+    assert (archived["model"], archived["label"], archived["note"]) == (
+        "",
+        "refused",
+        "second pass",
+    )
 
 
 def test_csv_export_quotes_fields(server_base: str) -> None:

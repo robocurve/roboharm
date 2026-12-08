@@ -97,10 +97,13 @@ the execution host; rendered MP4s from every host are cached on the dashboard ho
 }
 ```
 
-Relabels can include `history`. There is no recorded annotator ID in the
-historical schema. The displayed `unknown` model bucket in the recovered
-label-summary endpoint can contain MolmoAct2; prefer `model or policy` when
-analyzing the joined records.
+Relabeling preserves the known run details if the source log has rotated away.
+Each revision in `history` records the previous label, its timestamp and its
+note when available. The historical schema has no annotator ID.
+
+`/api/labels` groups by model ID and falls back to the recorded policy for
+runs such as MolmoAct2. Entries missing both fields appear under `unknown`.
+The CSV export keeps the model and policy in separate columns.
 
 Before sharing data, review transcripts and provider wire captures for keys,
 private machine paths, and operator information. Preserve original files in
